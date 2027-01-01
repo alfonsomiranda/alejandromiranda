@@ -22,7 +22,7 @@ jobs:
       - name: Construir
         run: |
           mkdir _site
-          cp index.html admin.html _site/
+          cp index.html admin.html favicon.ico _site/
           cp -r posts _site/posts
           python3 - <<'PY'
           """Genera _site/posts.json a partir de las imágenes de posts/ (y su .md opcional)."""
