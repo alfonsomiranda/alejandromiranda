@@ -18,15 +18,18 @@ jobs:
       url: ${{ steps.d.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Construir
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           mkdir _site
-          cp index.html admin.html favicon.ico _site/
+          cp index.html admin.html _site/
           cp -r posts _site/posts
           python3 - <<'PY'
           """Genera _site/posts.json a partir de las imágenes de posts/ (y su .md opcional)."""
-          import json, re, datetime, pathlib, struct
+          import json, re, datetime, pathlib, struct, os, html, urllib.parse, unicodedata
 
 
           def tamano(f):
@@ -81,10 +84,53 @@ jobs:
               d = re.match(r"\d{4}-\d{2}-\d{2}", f.stem)
               date = meta.get("date") or (d[0] if d else datetime.date.fromtimestamp(f.stat().st_mtime).isoformat())
               title = meta.get("title") or re.sub(r"^\d{4}-\d{2}-\d{2}[-_ ]?", "", f.stem).replace("-", " ").replace("_", " ").strip()
-              posts.append({"src": f.as_posix(), "title": title, "date": date, "body": body, "size": tamano(f)})
+              posts.append({"src": f.as_posix(), "title": title, "date": date, "body": body, "size": tamano(f), "slug": f.stem})
 
           posts.sort(key=lambda p: (p["date"], p["src"]), reverse=True)
+
+
+          def limpio(t):
+              t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+              return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
+
+
+          usados = set()
+          for p in posts:  # dirección limpia: sale del título (o del nombre del archivo sin la fecha)
+              base0 = limpio(p["title"]) or limpio(re.sub(r"^\d{4}-\d{2}-\d{2}-?", "", p["slug"])) or "drawing"
+              cand, n = base0, 2
+              while cand in usados:
+                  cand, n = f"{base0}-{n}", n + 1
+              usados.add(cand)
+              p["slug"] = cand
           pathlib.Path("_site/posts.json").write_text(json.dumps(posts, ensure_ascii=False), encoding="utf-8")
+          # Una página por dibujo, con las etiquetas para la vista previa al compartir
+          base = os.environ.get("BASE_URL", "").rstrip("/")
+          tpl = pathlib.Path("_site/index.html").read_text(encoding="utf-8")
+          m = re.search(r'const TITULO = "([^"]*)"', tpl)
+          sitio = m.group(1) if m else ""
+          q = lambda t: urllib.parse.quote(t)
+          e = lambda t: html.escape(t, quote=True)
+          for p in posts:
+              url = f"{base}/drawing/{q(p['slug'])}/"
+              desc = (p["body"] or f"Dibujo de {sitio}").replace("\n", " ")[:200]
+              tags = [
+                  '<base href="../../">',
+                  f'<meta name="description" content="{e(desc)}">',
+                  '<meta property="og:type" content="article">',
+                  f'<meta property="og:site_name" content="{e(sitio)}">',
+                  f'<meta property="og:title" content="{e(p["title"])}">',
+                  f'<meta property="og:description" content="{e(desc)}">',
+                  f'<meta property="og:url" content="{e(url)}">',
+                  f'<meta property="og:image" content="{e(base + "/" + q(p["src"]))}">',
+                  '<meta name="twitter:card" content="summary_large_image">',
+              ]
+              if p["size"]:
+                  tags += [f'<meta property="og:image:width" content="{p["size"][0]}">', f'<meta property="og:image:height" content="{p["size"][1]}">']
+              page = tpl.replace("<title>Portfolio</title>", f"<title>{e(p['title'])} · {e(sitio)}</title>\n" + "\n".join(tags), 1)
+              page = page.replace('const ABRIR = "";', "const ABRIR = " + json.dumps(p["slug"]) + ";", 1)
+              d = pathlib.Path("_site/drawing") / p["slug"]
+              d.mkdir(parents=True, exist_ok=True)
+              (d / "index.html").write_text(page, encoding="utf-8")
           print(f"{len(posts)} publicaciones")
           PY
       - uses: actions/upload-pages-artifact@v3
