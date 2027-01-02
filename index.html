@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="es">
 <head>
-<link rel="icon" href="/favicon.ico">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portfolio</title>
@@ -34,6 +33,9 @@ dialog::backdrop{background:rgba(30,27,22,.96)}
 .info{max-width:640px;text-align:center}
 .info b{font:400 20px Georgia,serif}
 .info p{margin:6px 0 0;white-space:pre-line}
+.compartir{margin-top:14px;width:42px;height:42px;display:inline-grid;place-items:center;background:none;border:1px solid rgba(255,255,255,.45);color:#f3f0ea;border-radius:50%;padding:0;cursor:pointer}
+.compartir:hover{background:rgba(255,255,255,.14)}
+#aviso{display:block;min-height:1.4em;margin-top:8px;font-size:12px;letter-spacing:.04em;opacity:.8}
 .info time{display:block;margin-top:6px;font-size:13px;opacity:.65}
 .cerrar,.nav{position:fixed;background:none;border:0;color:#fff;cursor:pointer;opacity:.8}
 .cerrar:hover,.nav:hover{opacity:1}
@@ -56,11 +58,12 @@ dialog::backdrop{background:rgba(30,27,22,.96)}
   <button class="cerrar" id="cerrar" aria-label="Cerrar">×</button>
   <button class="nav" id="ant" aria-label="Anterior">‹</button>
   <button class="nav" id="sig" aria-label="Siguiente">›</button>
-  <div class="visor"><img id="img" alt=""><div class="info"><b id="t"></b><p id="d"></p><time id="f"></time></div></div>
+  <div class="visor"><img id="img" alt=""><div class="info"><b id="t"></b><p id="d"></p><time id="f"></time><button class="compartir" id="compartir" aria-label="Compartir" title="Compartir"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1"/></svg></button><span id="aviso" role="status"></span></div></div>
 </dialog>
 <script>
 // Nombre que aparece en la pestaña del navegador y como texto alternativo del logo
 const TITULO = "Alejandro Miranda Caballero";
+const ABRIR = ""; // lo rellena el servidor en la página de cada dibujo; no tocar
 const $ = s => document.querySelector(s);
 const fecha = d => new Date(d + "T12:00:00").toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 let posts = [], cur = 0;
@@ -69,7 +72,7 @@ document.title = TITULO; $("#logo").alt = TITULO;
 function abrir(i) {
   cur = i; const p = posts[i];
   $("#img").src = encodeURI(p.src); $("#img").alt = p.title;
-  $("#t").textContent = p.title; $("#d").textContent = p.body; $("#f").textContent = fecha(p.date);
+  $("#t").textContent = p.title; $("#d").textContent = p.body; $("#f").textContent = fecha(p.date); $("#aviso").textContent = "";
   $("#ant").hidden = i === 0; $("#sig").hidden = i === posts.length - 1;
   if (!$("#dlg").open) $("#dlg").showModal();
 }
@@ -82,6 +85,13 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight" && cur < posts.length - 1) abrir(cur + 1);
 });
 
+async function compartir() {
+  const p = posts[cur], url = new URL("drawing/" + encodeURIComponent(p.slug) + "/", document.baseURI).href;
+  if (navigator.share) { try { await navigator.share({ title: p.title, text: p.title + " · " + TITULO, url }); } catch (e) {} return; }
+  try { await navigator.clipboard.writeText(url); $("#aviso").textContent = "Enlace copiado"; setTimeout(() => { $("#aviso").textContent = ""; }, 2500); }
+  catch (e) { window.prompt("Copia este enlace:", url); }
+}
+$("#compartir").onclick = compartir;
 function pintar() {
   const cont = $("#mosaico"), n = Math.max(2, Math.round(cont.clientWidth / 260));
   if (cont.children.length === n) return;
@@ -103,6 +113,7 @@ fetch("posts.json").then(r => r.json()).then(d => {
   posts = d;
   if (!d.length) { $("#mosaico").outerHTML = '<p class="vacio">Todavía no hay imágenes.</p>'; return; }
   pintar(); new ResizeObserver(pintar).observe($("#mosaico"));
+  if (ABRIR) { const i = posts.findIndex(p => p.slug === ABRIR); if (i >= 0) abrir(i); }
 }).catch(() => { $("#mosaico").outerHTML = '<p class="vacio">No se pudo cargar posts.json.</p>'; });
 </script>
 </body>
